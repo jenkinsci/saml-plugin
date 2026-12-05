@@ -20,9 +20,14 @@ import static org.hamcrest.CoreMatchers.allOf;
 import static org.hamcrest.CoreMatchers.containsString;
 import static org.hamcrest.CoreMatchers.endsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
 import static org.junit.Assume.assumeTrue;
 
+import com.microsoft.playwright.Browser;
+import com.microsoft.playwright.BrowserContext;
+import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Playwright;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.util.Secret;
 import java.io.File;
@@ -30,7 +35,9 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 import java.util.logging.Level;
 import jenkins.model.Jenkins;
@@ -179,6 +186,191 @@ public class LiveTest {
             r.jenkins.setSecurityRealm(realm);
             configureAuthorization();
             makeLoginWithUser1(r);
+        }
+    }
+
+    /**
+     * Verifies that with HTTP-POST binding and CSP enforcement enabled:
+     * <ul>
+     *   <li>The authn-request form has no inline {@code onload} handler (no {@code script-src-attr} violation)</li>
+     *   <li>The form loads the auto-submit script from {@code samlIdpProxy/js} (unprotected endpoint)</li>
+     *   <li>The {@code Content-Security-Policy} header includes the IdP origin in {@code form-action}
+     *       (no {@code form-action} violation when the form posts to the IdP)</li>
+     *   <li>End-to-end login still succeeds under CSP</li>
+     * </ul>
+     */
+    @Test
+    public void postBindingCspCompliant() throws Throwable {
+        // idpOrigin is computed inside the lambda (after startSimpleSAML has bound the port)
+        // but in the outer JVM — the container is not accessible from the forked runRemotely JVM.
+        then(() -> new PostBindingCspCompliant(
+                readIdPMetadataFromURL(),
+                "http://" + samlContainer.getHost() + ":" + samlContainer.getFirstMappedPort()));
+    }
+
+    private static class PostBindingCspCompliant implements RealJenkinsRule.Step {
+        private final String idpMetadata;
+        private final String idpOrigin;
+
+        PostBindingCspCompliant(String idpMetadata, String idpOrigin) {
+            this.idpMetadata = idpMetadata;
+            this.idpOrigin = idpOrigin;
+        }
+
+        @Override
+        public void run(JenkinsRule r) throws Throwable {
+            SamlSecurityRealm realm = configureBasicSettings(
+                    new IdpMetadataConfiguration(idpMetadata),
+                    new SamlAdvancedConfiguration(false, null, SERVICE_PROVIDER_ID, null),
+                    SAML2_POST_BINDING_URI);
+            r.jenkins.setSecurityRealm(realm);
+            configureAuthorization();
+
+            // Enable CSP enforcement so the header is emitted on every response.
+            jenkins.security.csp.impl.CspConfiguration.all()
+                    .get(jenkins.security.csp.impl.CspConfiguration.class)
+                    .setEnforce(true);
+
+            // Fetch the authn-request form page with JS disabled so HtmlUnit does not
+            // attempt to execute the external auto-submit script (SimpleSAML is unreachable
+            // from inside runRemotely; we only need to inspect the page).
+            JenkinsRule.WebClient wc = r.createWebClient();
+            wc.setJavaScriptEnabled(false);
+            wc.setThrowExceptionOnFailingStatusCode(false);
+
+            // commenceLogin returns the POST binding form page directly (200, not a redirect).
+            org.htmlunit.WebResponse formResponse =
+                    wc.getPage(r.getURL() + "securityRealm/commenceLogin").getWebResponse();
+
+            assertThat(formResponse.getStatusCode(), is(200));
+            String html = formResponse.getContentAsString();
+
+            // 1. No inline onload handler — no script-src-attr violation.
+            assertThat(
+                    "Form page must not contain inline onload handler",
+                    html,
+                    org.hamcrest.Matchers.not(containsString("onload")));
+
+            // 2. External auto-submit script from the unprotected samlIdpProxy/js endpoint.
+            assertThat(
+                    "Form page must reference samlIdpProxy/js for auto-submit",
+                    html,
+                    containsString("samlIdpProxy/js"));
+
+            // 3. CSP header includes the IdP origin in form-action.
+            String csp = formResponse.getResponseHeaderValue("Content-Security-Policy");
+            assertThat(
+                    "CSP header must be present with enforcement enabled", csp, org.hamcrest.Matchers.notNullValue());
+            assertThat(
+                    "form-action in CSP must include the IdP origin so the POST can reach the IdP",
+                    csp,
+                    containsString(idpOrigin));
+
+            // 4. Full login succeeds end-to-end under CSP enforcement.
+            makeLoginWithUser1(r);
+        }
+    }
+
+    /**
+     * True end-to-end CSP test using a real Chromium browser (via Playwright).
+     *
+     * <p>Chromium enforces CSP headers natively. This test proves that with CSP enforcement
+     * active, a real browser can complete a SAML HTTP-POST binding login without any CSP
+     * violations blocking the flow. If {@code script-src-attr} or {@code form-action} are
+     * violated, Chromium blocks the submission and the login never reaches SimpleSAML —
+     * the test will time out waiting for the IdP login page.
+     */
+    @Test
+    public void postBindingCspCompliantChromium() throws Throwable {
+        rr.startJenkins();
+        try {
+            startSimpleSAML(rr.getUrl().toString());
+            String idpMetadata = readIdPMetadataFromURL();
+
+            // Configure Jenkins: SAML realm + POST binding + CSP enforcement. Done remotely.
+            rr.runRemotely(new SetupPostBindingWithCsp(idpMetadata));
+
+            String jenkinsUrl = rr.getUrl().toString();
+
+            // Drive the browser from the outer JVM — Playwright cannot be serialized into
+            // the forked RealJenkinsRule JVM.
+            try (Playwright playwright = Playwright.create();
+                    Browser browser = playwright.chromium().launch(new BrowserType.LaunchOptions().setHeadless(true));
+                    BrowserContext context = browser.newContext()) {
+
+                com.microsoft.playwright.Page page = context.newPage();
+                List<String> cspViolations = new ArrayList<>();
+                page.onConsoleMessage(msg -> {
+                    if (msg.type().equals("error") && msg.text().contains("Content Security Policy")) {
+                        cspViolations.add(msg.text());
+                    }
+                });
+                // Navigate to Jenkins. Jenkins redirects to commenceLogin which serves the SAML
+                // POST form. The form's external JS (samlIdpProxy/js) auto-submits it to the IdP.
+                // Any CSP violation (script-src-attr or form-action) silently stops this chain —
+                // Chromium never reaches SimpleSAML.
+                // navigate() uses the "load" wait condition and returns once the IdP login page
+                // Navigate to Jenkins inside waitForNavigation so Playwright keeps watching
+                // across multiple navigations: 403 → commenceLogin → (JS submit) → SimpleSAML.
+                // The JS auto-submit fires after load, triggering another navigation that
+                // waitForNavigation (with predicate) catches. Any CSP violation stops the chain
+                // silently, the predicate never matches, and the test times out.
+                try {
+                    page.waitForNavigation(
+                            new com.microsoft.playwright.Page.WaitForNavigationOptions()
+                                    .setUrl(url -> url.contains("simplesaml"))
+                                    .setTimeout(30_000),
+                            () -> page.navigate(jenkinsUrl));
+                } catch (com.microsoft.playwright.TimeoutError e) {
+                    // Check CSP violations first — a non-empty list explains why the navigation
+                    // never reached SimpleSAML, giving a clear failure message instead of a timeout.
+                    assertThat("No CSP violations must occur during SAML POST binding login", cspViolations, empty());
+                    throw e;
+                }
+
+                // Assert no CSP violations fired — proves neither script-src-attr nor form-action blocked the flow.
+                assertThat("No CSP violations must occur during SAML POST binding login", cspViolations, empty());
+
+                // Assert Chromium reached the IdP — proves no CSP violation blocked the form.
+                assertThat(
+                        "Chromium must reach the IdP login page — a CSP violation would stop the chain",
+                        page.url(),
+                        containsString("simplesaml"));
+
+                // Log in and verify the full SAML round-trip back to Jenkins.
+                page.locator("#username").fill("user1");
+                page.locator("#password").fill("user1pass");
+                // SimpleSAML renders a plain <button> as the first button on the login form.
+                page.waitForNavigation(
+                        new com.microsoft.playwright.Page.WaitForNavigationOptions()
+                                .setUrl(url -> url.startsWith(jenkinsUrl))
+                                .setTimeout(30_000),
+                        () -> page.locator("button").first().click());
+                assertThat(page.content(), containsString("Manage Jenkins"));
+            }
+        } finally {
+            rr.stopJenkins();
+        }
+    }
+
+    private static class SetupPostBindingWithCsp implements RealJenkinsRule.Step {
+        private final String idpMetadata;
+
+        SetupPostBindingWithCsp(String idpMetadata) {
+            this.idpMetadata = idpMetadata;
+        }
+
+        @Override
+        public void run(JenkinsRule r) throws Throwable {
+            SamlSecurityRealm realm = configureBasicSettings(
+                    new IdpMetadataConfiguration(idpMetadata),
+                    new SamlAdvancedConfiguration(false, null, SERVICE_PROVIDER_ID, null),
+                    SAML2_POST_BINDING_URI);
+            r.jenkins.setSecurityRealm(realm);
+            configureAuthorization();
+            jenkins.security.csp.impl.CspConfiguration.all()
+                    .get(jenkins.security.csp.impl.CspConfiguration.class)
+                    .setEnforce(true);
         }
     }
 
