@@ -1,0 +1,27 @@
+<?xml version='1.1' encoding='UTF-8'?>
+<hudson>
+  <useSecurity>true</useSecurity>
+  <authorizationStrategy class="hudson.security.FullControlOnceLoggedInAuthorizationStrategy">
+    <denyAnonymousReadAccess>false</denyAnonymousReadAccess>
+  </authorizationStrategy>
+  <securityRealm class="org.jenkinsci.plugins.saml.SamlSecurityRealm">
+    <displayNameAttributeName>urn:oid:2.5.4.4</displayNameAttributeName>
+    <groupsAttributeName>http://schemas.xmlsoap.org/claims/Group</groupsAttributeName>
+    <maximumAuthenticationLifetime>86400</maximumAuthenticationLifetime>
+    <idpMetadataConfiguration>
+      <xml>&lt;?xml version=&quot;1.0&quot;?&gt;
+&lt;md:EntityDescriptor xmlns:md=&quot;urn:oasis:names:tc:SAML:2.0:metadata&quot;
+    entityID=&quot;https://idp.example.com/saml&quot;&gt;
+  &lt;md:IDPSSODescriptor protocolSupportEnumeration=&quot;urn:oasis:names:tc:SAML:2.0:protocol&quot;&gt;
+    &lt;md:SingleSignOnService
+        Binding=&quot;urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST&quot;
+        Location=&quot;https://idp.example.com:8443/realms/test/protocol/saml&quot;/&gt;
+  &lt;/md:IDPSSODescriptor&gt;
+&lt;/md:EntityDescriptor&gt;</xml>
+    </idpMetadataConfiguration>
+    <usernameCaseConversion>none</usernameCaseConversion>
+    <usernameAttributeName>urn:oid:1.2.840.113549.1.9.1</usernameAttributeName>
+    <emailAttributeName>urn:oid:1.2.840.113549.1.9.1</emailAttributeName>
+    <binding>urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST</binding>
+  </securityRealm>
+</hudson>
