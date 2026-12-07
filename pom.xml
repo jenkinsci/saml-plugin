@@ -69,7 +69,7 @@ under the License.
     <revision>4</revision>
     <changelist>999999-SNAPSHOT</changelist>
     <!-- https://www.jenkins.io/doc/developer/plugin-development/choosing-jenkins-baseline/ -->
-    <jenkins.baseline>2.504</jenkins.baseline>
+    <jenkins.baseline>2.580</jenkins.baseline>
     <jenkins.version>2.592</jenkins.version>
     <gitHubRepo>jenkinsci/${project.artifactId}-plugin</gitHubRepo>
     <hpi.bundledArtifacts>cryptacular,jakarta.json,metrics-core,metrics-json,opensaml-core-api,opensaml-core-impl,opensaml-messaging-api,opensaml-messaging-impl,opensaml-profile-api,opensaml-profile-impl,opensaml-saml-api,opensaml-saml-impl,opensaml-security-api,opensaml-security-impl,opensaml-soap-api,opensaml-soap-impl,opensaml-storage-api,opensaml-storage-impl,opensaml-xmlsec-api,opensaml-xmlsec-impl,pac4j-core,pac4j-jakartaee,pac4j-saml,shib-networking,shib-security,shib-support,shib-velocity,velocity-engine-core,xmlsec</hpi.bundledArtifacts>
@@ -86,7 +86,7 @@ under the License.
       <dependency>
         <groupId>io.jenkins.tools.bom</groupId>
         <artifactId>bom-${jenkins.baseline}.x</artifactId>
-        <version>5601.v59f37270a_349</version>
+        <version>7046.v43536164769c</version>
         <type>pom</type>
         <scope>import</scope>
       </dependency>

@@ -22,12 +22,16 @@ import static org.hamcrest.CoreMatchers.endsWith;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.not;
+import static org.hamcrest.Matchers.notNullValue;
 import static org.junit.Assume.assumeTrue;
 
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.BrowserContext;
 import com.microsoft.playwright.BrowserType;
+import com.microsoft.playwright.Page.WaitForNavigationOptions;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.TimeoutError;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.util.Secret;
 import java.io.File;
@@ -41,6 +45,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.logging.Level;
 import jenkins.model.Jenkins;
+import jenkins.security.csp.impl.CspConfiguration;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.htmlunit.Page;
@@ -227,9 +232,7 @@ public class LiveTest {
             configureAuthorization();
 
             // Enable CSP enforcement so the header is emitted on every response.
-            jenkins.security.csp.impl.CspConfiguration.all()
-                    .get(jenkins.security.csp.impl.CspConfiguration.class)
-                    .setEnforce(true);
+            CspConfiguration.all().get(CspConfiguration.class).setEnforce(true);
 
             // Fetch the authn-request form page with JS disabled so HtmlUnit does not
             // attempt to execute the external auto-submit script (SimpleSAML is unreachable
@@ -246,10 +249,7 @@ public class LiveTest {
             String html = formResponse.getContentAsString();
 
             // 1. No inline onload handler — no script-src-attr violation.
-            assertThat(
-                    "Form page must not contain inline onload handler",
-                    html,
-                    org.hamcrest.Matchers.not(containsString("onload")));
+            assertThat("Form page must not contain inline onload handler", html, not(containsString("onload")));
 
             // 2. External auto-submit script from the unprotected samlIdpProxy/js endpoint.
             assertThat(
@@ -259,8 +259,7 @@ public class LiveTest {
 
             // 3. CSP header includes the IdP origin in form-action.
             String csp = formResponse.getResponseHeaderValue("Content-Security-Policy");
-            assertThat(
-                    "CSP header must be present with enforcement enabled", csp, org.hamcrest.Matchers.notNullValue());
+            assertThat("CSP header must be present with enforcement enabled", csp, notNullValue());
             assertThat(
                     "form-action in CSP must include the IdP origin so the POST can reach the IdP",
                     csp,
@@ -288,7 +287,15 @@ public class LiveTest {
             String idpMetadata = readIdPMetadataFromURL();
 
             // Configure Jenkins: SAML realm + POST binding + CSP enforcement. Done remotely.
-            rr.runRemotely(new SetupPostBindingWithCsp(idpMetadata));
+            rr.runRemotely(r -> {
+                SamlSecurityRealm realm = configureBasicSettings(
+                        new IdpMetadataConfiguration(idpMetadata),
+                        new SamlAdvancedConfiguration(false, null, SERVICE_PROVIDER_ID, null),
+                        SAML2_POST_BINDING_URI);
+                r.jenkins.setSecurityRealm(realm);
+                configureAuthorization();
+                CspConfiguration.all().get(CspConfiguration.class).setEnforce(true);
+            });
 
             String jenkinsUrl = rr.getUrl().toString();
 
@@ -317,11 +324,11 @@ public class LiveTest {
                 // silently, the predicate never matches, and the test times out.
                 try {
                     page.waitForNavigation(
-                            new com.microsoft.playwright.Page.WaitForNavigationOptions()
+                            new WaitForNavigationOptions()
                                     .setUrl(url -> url.contains("simplesaml"))
                                     .setTimeout(30_000),
                             () -> page.navigate(jenkinsUrl));
-                } catch (com.microsoft.playwright.TimeoutError e) {
+                } catch (TimeoutError e) {
                     // Check CSP violations first — a non-empty list explains why the navigation
                     // never reached SimpleSAML, giving a clear failure message instead of a timeout.
                     assertThat("No CSP violations must occur during SAML POST binding login", cspViolations, empty());
@@ -342,7 +349,7 @@ public class LiveTest {
                 page.locator("#password").fill("user1pass");
                 // SimpleSAML renders a plain <button> as the first button on the login form.
                 page.waitForNavigation(
-                        new com.microsoft.playwright.Page.WaitForNavigationOptions()
+                        new WaitForNavigationOptions()
                                 .setUrl(url -> url.startsWith(jenkinsUrl))
                                 .setTimeout(30_000),
                         () -> page.locator("button").first().click());
@@ -350,27 +357,6 @@ public class LiveTest {
             }
         } finally {
             rr.stopJenkins();
-        }
-    }
-
-    private static class SetupPostBindingWithCsp implements RealJenkinsRule.Step {
-        private final String idpMetadata;
-
-        SetupPostBindingWithCsp(String idpMetadata) {
-            this.idpMetadata = idpMetadata;
-        }
-
-        @Override
-        public void run(JenkinsRule r) throws Throwable {
-            SamlSecurityRealm realm = configureBasicSettings(
-                    new IdpMetadataConfiguration(idpMetadata),
-                    new SamlAdvancedConfiguration(false, null, SERVICE_PROVIDER_ID, null),
-                    SAML2_POST_BINDING_URI);
-            r.jenkins.setSecurityRealm(realm);
-            configureAuthorization();
-            jenkins.security.csp.impl.CspConfiguration.all()
-                    .get(jenkins.security.csp.impl.CspConfiguration.class)
-                    .setEnforce(true);
         }
     }
 
