@@ -257,7 +257,7 @@ under the License.
     <dependency>
       <groupId>com.microsoft.playwright</groupId>
       <artifactId>playwright</artifactId>
-      <version>1.36.0</version>
+      <version>1.65.2</version>
       <scope>test</scope>
     </dependency>
     <!-- JCasC compatibility -->
