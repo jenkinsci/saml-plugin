@@ -32,6 +32,7 @@ import jenkins.security.csp.CspBuilder;
 import jenkins.security.csp.Directive;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.Beta;
+import org.opensaml.saml.common.xml.SAMLConstants;
 import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
@@ -60,6 +61,9 @@ public class SamlIdpCspContributor implements Contributor {
             return;
         }
         if (!(jenkins.getSecurityRealm() instanceof SamlSecurityRealm samlRealm)) {
+            return;
+        }
+        if (!SAMLConstants.SAML2_POST_BINDING_URI.equals(samlRealm.getBinding())) {
             return;
         }
         IdpMetadataConfiguration idpConfig = samlRealm.getIdpMetadataConfiguration();
@@ -98,9 +102,14 @@ public class SamlIdpCspContributor implements Contributor {
 
     private static String firstSsoOriginFromXml(String xml) {
         try {
+
             var dbf = DocumentBuilderFactory.newInstance();
             dbf.setNamespaceAware(true);
             dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+            dbf.setFeature("http://xml.org/sax/features/external-general-entities", false);
+            dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
+            dbf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "");
+            dbf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "");
             var doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
             NodeList ssoServices =
                     doc.getElementsByTagNameNS("urn:oasis:names:tc:SAML:2.0:metadata", "SingleSignOnService");

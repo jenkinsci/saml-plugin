@@ -38,9 +38,15 @@ public class SamlIdpProxyAction implements UnprotectedRootAction {
     // Submit immediately if document already loaded, otherwise wait for load event.
     // Both branches are needed: the script tag is at end of <body> so readyState
     // may be 'complete' by the time the script executes.
-    static final String SUBMIT_JS =
-            "if(document.readyState==='complete'){document.getElementById('samlPostForm').submit();}"
-                    + "else{window.addEventListener('load',function(){document.getElementById('samlPostForm').submit();});}";
+    static final String SUBMIT_JS = """
+            if (document.readyState === 'complete') {
+                document.getElementById('samlPostForm').submit();
+            } else {
+                window.addEventListener('load', function () {
+                    document.getElementById('samlPostForm').submit();
+                });
+            }
+            """;
 
     @Override
     public String getUrlName() {
