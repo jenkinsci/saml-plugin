@@ -8,13 +8,19 @@ import org.apache.commons.text.StringEscapeUtils;
 import org.apache.velocity.context.Context;
 import org.opensaml.messaging.context.MessageContext;
 import org.opensaml.messaging.encoder.MessageEncodingException;
+import org.opensaml.saml.common.xml.SAMLConstants;
+import org.opensaml.saml.saml2.core.AuthnRequest;
 import org.pac4j.saml.client.SAML2Client;
 import org.pac4j.saml.config.SAML2Configuration;
 import org.pac4j.saml.context.SAML2MessageContext;
+import org.pac4j.saml.crypto.SignatureSigningParametersProvider;
+import org.pac4j.saml.exceptions.SAMLException;
 import org.pac4j.saml.replay.InMemoryReplayCacheProvider;
 import org.pac4j.saml.replay.ReplayCacheProvider;
 import org.pac4j.saml.sso.impl.SAML2WebSSOMessageSender;
 import org.pac4j.saml.transport.Pac4jHTTPPostEncoder;
+import org.pac4j.saml.transport.Pac4jSAMLResponse;
+import org.pac4j.saml.util.SAML2Utils;
 import org.pac4j.saml.util.VelocityEngineFactory;
 
 /**
@@ -74,7 +80,7 @@ public class JenkinsSAML2Client extends SAML2Client {
     private static class JenkinsRootUrlInjectingSender extends SAML2WebSSOMessageSender {
 
         JenkinsRootUrlInjectingSender(
-                org.pac4j.saml.crypto.SignatureSigningParametersProvider signingProvider,
+                SignatureSigningParametersProvider signingProvider,
                 String destinationBindingType,
                 boolean signErrorResponses,
                 boolean isRequestSigned) {
@@ -82,10 +88,9 @@ public class JenkinsSAML2Client extends SAML2Client {
         }
 
         @Override
-        public void sendMessage(
-                SAML2MessageContext context, org.opensaml.saml.saml2.core.AuthnRequest request, Object relayState) {
+        public void sendMessage(SAML2MessageContext context, AuthnRequest request, Object relayState) {
             // For POST binding, replace the encoder with one that injects jenkinsRootUrl.
-            if (org.opensaml.saml.common.xml.SAMLConstants.SAML2_POST_BINDING_URI.equals(destinationBindingType)) {
+            if (SAMLConstants.SAML2_POST_BINDING_URI.equals(destinationBindingType)) {
                 var adapter = context.getProfileRequestContextOutboundMessageTransportResponse();
                 var encoder = new JenkinsRootUrlPostEncoder(adapter);
                 encoder.setVelocityEngine(VelocityEngineFactory.getEngine());
@@ -100,18 +105,17 @@ public class JenkinsSAML2Client extends SAML2Client {
                     encoder.prepareContext();
                     encoder.encode();
                     storeMessage(context, request);
-                    org.pac4j.saml.util.SAML2Utils.logProtocolMessage(request);
+                    SAML2Utils.logProtocolMessage(request);
                     return;
                 } catch (Exception e) {
-                    throw new org.pac4j.saml.exceptions.SAMLException(
-                            "Error encoding SAML message via Jenkins proxy encoder", e);
+                    throw new SAMLException("Error encoding SAML message via Jenkins proxy encoder", e);
                 }
             }
             super.sendMessage(context, request, relayState);
         }
 
         private SAML2MessageContext buildOutboundContext(
-                SAML2MessageContext context, org.opensaml.saml.saml2.core.AuthnRequest request, Object relayState) {
+                SAML2MessageContext context, AuthnRequest request, Object relayState) {
             var acsService = context.getSPAssertionConsumerService();
             var outbound = new SAML2MessageContext(context.getCallContext());
             outbound.setMessageContext(context.getMessageContext());
@@ -148,7 +152,7 @@ public class JenkinsSAML2Client extends SAML2Client {
      */
     static class JenkinsRootUrlPostEncoder extends Pac4jHTTPPostEncoder {
 
-        JenkinsRootUrlPostEncoder(org.pac4j.saml.transport.Pac4jSAMLResponse responseAdapter) {
+        JenkinsRootUrlPostEncoder(Pac4jSAMLResponse responseAdapter) {
             super(responseAdapter);
             // Use a unique path so this template is not shadowed by the opensaml-saml-impl copy
             // at templates/saml2-post-binding.vm (both are on the same PluginClassLoader).

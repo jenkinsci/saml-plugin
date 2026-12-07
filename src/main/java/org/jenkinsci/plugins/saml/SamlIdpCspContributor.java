@@ -24,6 +24,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import jenkins.model.Jenkins;
@@ -102,14 +103,14 @@ public class SamlIdpCspContributor implements Contributor {
 
     private static String firstSsoOriginFromXml(String xml) {
         try {
-
             var dbf = DocumentBuilderFactory.newInstance();
             dbf.setNamespaceAware(true);
+            dbf.setXIncludeAware(false);
+            dbf.setExpandEntityReferences(false);
+            dbf.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             dbf.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
             dbf.setFeature("http://xml.org/sax/features/external-general-entities", false);
             dbf.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            dbf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "");
-            dbf.setAttribute("http://javax.xml.XMLConstants/property/accessExternalSchema", "");
             var doc = dbf.newDocumentBuilder().parse(new InputSource(new StringReader(xml)));
             NodeList ssoServices =
                     doc.getElementsByTagNameNS("urn:oasis:names:tc:SAML:2.0:metadata", "SingleSignOnService");

@@ -49,6 +49,7 @@ import jenkins.security.csp.impl.CspConfiguration;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.htmlunit.Page;
+import org.htmlunit.WebResponse;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.html.HtmlPasswordInput;
 import org.htmlunit.html.HtmlTextInput;
@@ -242,7 +243,7 @@ public class LiveTest {
             wc.setThrowExceptionOnFailingStatusCode(false);
 
             // commenceLogin returns the POST binding form page directly (200, not a redirect).
-            org.htmlunit.WebResponse formResponse =
+            WebResponse formResponse =
                     wc.getPage(r.getURL() + "securityRealm/commenceLogin").getWebResponse();
 
             assertThat(formResponse.getStatusCode(), is(200));
