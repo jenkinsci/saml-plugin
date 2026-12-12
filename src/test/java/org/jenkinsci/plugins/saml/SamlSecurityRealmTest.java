@@ -27,13 +27,17 @@ import static org.hamcrest.core.IsIterableContaining.hasItem;
 import static org.hamcrest.core.StringContains.containsString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.opensaml.saml.common.xml.SAMLConstants.SAML2_POST_BINDING_URI;
 import static org.opensaml.saml.common.xml.SAMLConstants.SAML2_REDIRECT_BINDING_URI;
 
 import hudson.XmlFile;
+import hudson.model.User;
 import hudson.security.AuthorizationStrategy;
+import hudson.security.GroupDetails;
 import hudson.security.SecurityRealm;
+import hudson.security.UserMayOrMayNotExistException2;
 import hudson.util.Secret;
 import java.io.File;
 import java.io.IOException;
@@ -41,10 +45,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.LogManager;
 import java.util.logging.LogRecord;
 import java.util.logging.Logger;
+import jenkins.model.IdStrategy;
+import jenkins.security.LastGrantedAuthoritiesProperty;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -88,6 +95,7 @@ class SamlSecurityRealmTest {
         LogManager.getLogManager().addLogger(logger1);
     }
 
+    @SuppressWarnings("deprecation")
     @LocalData
     @Test
     void testReadSimpleConfiguration() throws IOException {
@@ -102,6 +110,7 @@ class SamlSecurityRealmTest {
         assertEquals(SAML2_REDIRECT_BINDING_URI, samlSecurityRealm.getBinding());
     }
 
+    @SuppressWarnings("deprecation")
     @LocalData
     @Test
     void testReadSimpleConfigurationHTTPPost() throws IOException {
@@ -116,6 +125,7 @@ class SamlSecurityRealmTest {
         assertEquals(SAML2_POST_BINDING_URI, samlSecurityRealm.getBinding());
     }
 
+    @SuppressWarnings("deprecation")
     @LocalData
     @Test
     void testReadSimpleConfigurationLowercase() throws Exception {
@@ -127,8 +137,16 @@ class SamlSecurityRealmTest {
         assertTrue(
                 samlSecurityRealm.getIdpMetadataConfiguration().getIdpMetadata().startsWith("<?xml version"));
         assertEquals(SAML2_REDIRECT_BINDING_URI, samlSecurityRealm.getBinding());
+
+        // Case normalization is no longer performed; IdStrategy handles matching natively.
+        SAML2Profile profile = new SAML2Profile();
+        profile.addAttribute(samlSecurityRealm.getUsernameAttributeName(), "JoeBlogs");
+        assertEquals("JoeBlogs", samlSecurityRealm.loadUserName(profile));
+        assertThat(samlSecurityRealm.getUserIdStrategy(), instanceOf(IdStrategy.CaseInsensitive.class));
+        assertThat(samlSecurityRealm.getGroupIdStrategy(), instanceOf(IdStrategy.CaseInsensitive.class));
     }
 
+    @SuppressWarnings("deprecation")
     @LocalData
     @Test
     void testReadSimpleConfigurationUppercase() throws Exception {
@@ -140,8 +158,13 @@ class SamlSecurityRealmTest {
         assertTrue(
                 samlSecurityRealm.getIdpMetadataConfiguration().getIdpMetadata().startsWith("<?xml version"));
         assertEquals(SAML2_REDIRECT_BINDING_URI, samlSecurityRealm.getBinding());
+
+        SAML2Profile profile = new SAML2Profile();
+        profile.addAttribute(samlSecurityRealm.getUsernameAttributeName(), "JoeBlogs");
+        assertEquals("JoeBlogs", samlSecurityRealm.loadUserName(profile));
     }
 
+    @SuppressWarnings("deprecation")
     @Issue("JENKINS-46007")
     @LocalData
     @Test
@@ -178,6 +201,7 @@ class SamlSecurityRealmTest {
         assertFalse(samlSecurityRealm.getEncryptionData().isForceSignRedirectBindingAuthnRequest());
     }
 
+    @SuppressWarnings("deprecation")
     @LocalData
     @Test
     void testReadSimpleConfigurationAdvancedConfiguration() throws Exception {
@@ -218,6 +242,7 @@ class SamlSecurityRealmTest {
         assertEquals("tesla", samlSecurityRealm.loadUserByUsername2("tesla").getUsername());
     }
 
+    @SuppressWarnings("deprecation")
     @LocalData("testReadSimpleConfiguration")
     @Test
     void testGetters() throws IOException {
@@ -307,6 +332,56 @@ class SamlSecurityRealmTest {
         configuredMetadata = configuredMetadata.replace(" ", ""); // remove spaces
         configuredMetadata = configuredMetadata.replace("\\n", ""); // remove new lines
         assertThat(idpMetadata, equalTo(configuredMetadata));
+    }
+
+    @Issue("https://github.com/jenkinsci/saml-plugin/issues/787")
+    @LocalData("testReadSimpleConfiguration")
+    @Test
+    void testUserAndGroupIdStrategies() throws Exception {
+        assertThat(samlSecurityRealm.getUserIdStrategy(), instanceOf(IdStrategy.CaseInsensitive.class));
+        assertThat(samlSecurityRealm.getGroupIdStrategy(), instanceOf(IdStrategy.CaseInsensitive.class));
+
+        User user = User.getById("JoeBlogs", true);
+        LastGrantedAuthoritiesProperty lastGranted = new LastGrantedAuthoritiesProperty();
+        user.addProperty(lastGranted);
+        lastGranted.update(new SamlAuthenticationToken(
+                new SamlUserDetails("JoeBlogs", List.of(new SimpleGrantedAuthority("Developers")))));
+
+        // Case-insensitive user and group lookups honor configured IdStrategy.
+        var detailsCaseInsensitive = samlSecurityRealm.loadUserByUsername2("joeblogs");
+        assertTrue(detailsCaseInsensitive.getAuthorities().contains(new SimpleGrantedAuthority("Developers")));
+        GroupDetails groupCaseInsensitive = samlSecurityRealm.loadGroupByGroupname2("developers", true);
+        assertEquals(Set.of("JoeBlogs"), groupCaseInsensitive.getMembers());
+
+        // Switching group strategy independently enforces case sensitivity for groups while users stay insensitive.
+        samlSecurityRealm.setGroupIdStrategy(new IdStrategy.CaseSensitive());
+        assertThat(samlSecurityRealm.getUserIdStrategy(), instanceOf(IdStrategy.CaseInsensitive.class));
+        assertThat(samlSecurityRealm.getGroupIdStrategy(), instanceOf(IdStrategy.CaseSensitive.class));
+        assertThrows(
+                UserMayOrMayNotExistException2.class,
+                () -> samlSecurityRealm.loadGroupByGroupname2("developers", true));
+        assertEquals(
+                Set.of("JoeBlogs"),
+                samlSecurityRealm.loadGroupByGroupname2("Developers", true).getMembers());
+
+        // Switching user strategy to CaseSensitive affects user details and defaults group strategy unless overridden.
+        samlSecurityRealm.setUserIdStrategy(new IdStrategy.CaseSensitive());
+        samlSecurityRealm.setGroupIdStrategy(null);
+        User.rekey();
+        assertThat(samlSecurityRealm.getGroupIdStrategy(), instanceOf(IdStrategy.CaseSensitive.class));
+        assertThrows(UserMayOrMayNotExistException2.class, () -> samlSecurityRealm.loadUserByUsername2("joeblogs"));
+        assertTrue(samlSecurityRealm
+                .loadUserByUsername2("JoeBlogs")
+                .getAuthorities()
+                .contains(new SimpleGrantedAuthority("Developers")));
+
+        // UI form round-trip binds userIdStrategy and groupIdStrategy cleanly.
+        jenkinsRule.jenkins.setAuthorizationStrategy(AuthorizationStrategy.UNSECURED);
+        jenkinsRule.submit(
+                jenkinsRule.createWebClient().goTo("configureSecurity").getFormByName("config"));
+        SamlSecurityRealm reloaded = (SamlSecurityRealm) jenkinsRule.jenkins.getSecurityRealm();
+        assertThat(reloaded.getUserIdStrategy(), instanceOf(IdStrategy.CaseSensitive.class));
+        assertThat(reloaded.getGroupIdStrategy(), instanceOf(IdStrategy.CaseSensitive.class));
     }
 
     private static BlankGrantedAuthorityTypeSafeMatcher blankGrantedAuthority() {

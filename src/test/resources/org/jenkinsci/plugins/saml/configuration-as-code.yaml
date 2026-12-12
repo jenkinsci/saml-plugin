@@ -54,5 +54,7 @@ jenkins:
         - attribute:
             displayName: "display2"
             name: "attribute2"
+      groupIdStrategy: "caseSensitive"
+      userIdStrategy: "caseInsensitive"
       usernameAttributeName: "urn:mace:dir:attribute-def:uid"
       usernameCaseConversion: "none"

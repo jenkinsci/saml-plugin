@@ -22,8 +22,8 @@ import hudson.model.User;
 import hudson.security.SecurityRealm;
 import hudson.security.UserMayOrMayNotExistException2;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
+import jenkins.model.IdStrategy;
 import jenkins.model.Jenkins;
 import jenkins.security.LastGrantedAuthoritiesProperty;
 import org.springframework.security.core.Authentication;
@@ -39,15 +39,16 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 public class SamlUserDetailsService implements UserDetailsService {
 
     public SamlUserDetails loadUserByUsername(@NonNull String username) {
+        IdStrategy userIdStrategy = Jenkins.get().getSecurityRealm().getUserIdStrategy();
 
         // try to obtain user details from current authentication details
         Authentication auth = Jenkins.getAuthentication2();
-        if (username.compareTo(auth.getName()) == 0 && auth instanceof SamlAuthenticationToken) {
+        if (auth instanceof SamlAuthenticationToken && userIdStrategy.equals(username, auth.getName())) {
             return (SamlUserDetails) auth.getDetails();
         }
 
         // try to rebuild authentication details based on data stored in user storage
-        User user = User.get(username, false, Collections.emptyMap());
+        User user = User.getById(username, false);
         if (user == null) {
             // User logged in to Jenkins, but it could exist in the backend
             throw new UserMayOrMayNotExistException2(username);
@@ -56,7 +57,7 @@ public class SamlUserDetailsService implements UserDetailsService {
         List<GrantedAuthority> authorities = new ArrayList<>();
         authorities.add(SecurityRealm.AUTHENTICATED_AUTHORITY2);
 
-        if (username.compareTo(user.getId()) == 0) {
+        if (userIdStrategy.equals(username, user.getId())) {
             LastGrantedAuthoritiesProperty lastGranted = user.getProperty(LastGrantedAuthoritiesProperty.class);
             if (lastGranted != null) {
                 for (GrantedAuthority a : lastGranted.getAuthorities2()) {

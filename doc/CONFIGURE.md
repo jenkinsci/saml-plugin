@@ -29,12 +29,8 @@ Default is 24h * 60 min * 60 sec = 86400
 * **Username Attribute** - Name of the attribute that carries username which will be used as the Jenkins ID (optional).
 If not specified, the SAML profile ID will be used.
 * **Email Attribute** - Fill name of email attribute in SAML response.
-* **Username Case Conversion** - The ID returned from SAML is used as the username for Authorization, which is usually case-sensitive.
-To make it easier to match with user definition in the policy, the returned value can be converted.
-__Caution!__ Be aware of case in Authorization strategy as you may lose access rights if they do not match
-  * None - will not change return value (default)
-  * Lowercase - convert to lowercase
-  * Uppercase - convert to uppercase
+* **User ID Strategy** - Controls case sensitivity when matching Jenkins user IDs against SAML usernames (for example, Case Insensitive, Case Sensitive, or Case Sensitive for Email Addresses).
+* **Group ID Strategy** - Controls case sensitivity when matching Jenkins group names against SAML group attributes.
 * **Data Binding Method** - SAML Plugin supports two method of redirection binding HTTP-Redirect and HTTP-POST, by default HTTP-Redirect is used.
 Check supported binding redirection types of your IdP.
   * urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect
