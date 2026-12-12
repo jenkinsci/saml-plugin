@@ -19,8 +19,12 @@ package org.jenkinsci.plugins.saml;
 import hudson.model.User;
 import hudson.security.GroupDetails;
 import java.util.HashSet;
+import java.util.Objects;
 import java.util.Set;
+import jenkins.model.IdStrategy;
+import jenkins.model.Jenkins;
 import jenkins.security.LastGrantedAuthoritiesProperty;
+import org.springframework.security.core.GrantedAuthority;
 
 /**
  * Created by kuisathaverat on 03/05/2017.
@@ -60,9 +64,13 @@ public class SamlGroupDetails extends GroupDetails {
     }
 
     private boolean hasGroupOnAuthorities(LastGrantedAuthoritiesProperty prop) {
-        if (prop != null) {
-            return prop.getAuthorities2().stream().anyMatch(a -> name.equals(a.getAuthority()));
+        if (prop == null || name == null) {
+            return false;
         }
-        return false;
+        IdStrategy groupIdStrategy = Jenkins.get().getSecurityRealm().getGroupIdStrategy();
+        return prop.getAuthorities2().stream()
+                .map(GrantedAuthority::getAuthority)
+                .filter(Objects::nonNull)
+                .anyMatch(authority -> groupIdStrategy.equals(name, authority));
     }
 }

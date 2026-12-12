@@ -43,6 +43,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import jenkins.model.IdStrategy;
 import jenkins.model.Jenkins;
 import jenkins.security.SecurityListener;
 import org.apache.commons.io.IOUtils;
@@ -84,7 +85,12 @@ public class SamlSecurityRealm extends SecurityRealm {
             "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name";
     public static final String DEFAULT_GROUPS_ATTRIBUTE_NAME = "http://schemas.xmlsoap.org/claims/Group";
     public static final int DEFAULT_MAXIMUM_AUTHENTICATION_LIFETIME = 24 * 60 * 60; // 24h
+    /**
+     * @deprecated Use {@link #getUserIdStrategy()} and {@link #getGroupIdStrategy()} instead.
+     */
+    @Deprecated
     public static final String DEFAULT_USERNAME_CASE_CONVERSION = "none";
+
     public static final String SP_METADATA_FILE_NAME = "saml-sp-metadata.xml";
     public static final String IDP_METADATA_FILE_NAME = "saml-idp-metadata.xml";
 
@@ -143,7 +149,11 @@ public class SamlSecurityRealm extends SecurityRealm {
     private int maximumAuthenticationLifetime;
     private String emailAttributeName;
 
+    @Deprecated
     private final String usernameCaseConversion;
+
+    private IdStrategy userIdStrategy;
+    private IdStrategy groupIdStrategy;
     private final String usernameAttributeName;
     private final String logoutUrl;
     private String binding;
@@ -169,7 +179,7 @@ public class SamlSecurityRealm extends SecurityRealm {
      * @param logoutUrl                     optional URL to redirect on logout
      * @param advancedConfiguration         advanced configuration settings
      * @param encryptionData                encryption configuration settings
-     * @param usernameCaseConversion        username case sensitive settings
+     * @param usernameCaseConversion        deprecated legacy username case setting; use {@link #setUserIdStrategy(IdStrategy)} instead
      * @param binding                       SAML binding method.
      * @param samlCustomAttributes          Custom Attributes to read from the SAML Responsse.
      * @throws IOException if it is not possible to write the IdP metadata file.
@@ -237,6 +247,10 @@ public class SamlSecurityRealm extends SecurityRealm {
         }
         if (properties == null) {
             properties = new DescribableList<>(Saveable.NOOP);
+        }
+        if ("lowercase".equals(usernameCaseConversion) || "uppercase".equals(usernameCaseConversion)) {
+            LOG.warning("usernameCaseConversion is deprecated and no longer normalizes usernames; "
+                    + "configure userIdStrategy and groupIdStrategy instead.");
         }
 
         return this;
@@ -464,19 +478,15 @@ public class SamlSecurityRealm extends SecurityRealm {
     }
 
     /**
-     * load the username from the profile and set the correct characters case.
+     * Load the username from the SAML profile without case normalization.
+     * Case sensitivity is controlled natively via {@link #getUserIdStrategy()}.
      *
      * @param saml2Profile SAML Profile.
      * @return the user name.
      */
-    private String loadUserName(SAML2Profile saml2Profile) {
-        String username = getUsernameFromProfile(saml2Profile);
-        if ("lowercase".compareTo(getUsernameCaseConversion()) == 0) {
-            username = username.toLowerCase();
-        } else if ("uppercase".compareTo(getUsernameCaseConversion()) == 0) {
-            username = username.toUpperCase();
-        }
-        return username;
+    @Restricted(NoExternalUse.class) // Visible for testing
+    String loadUserName(SAML2Profile saml2Profile) {
+        return getUsernameFromProfile(saml2Profile);
     }
 
     /**
@@ -776,8 +786,34 @@ public class SamlSecurityRealm extends SecurityRealm {
         return encryptionData;
     }
 
+    /**
+     * @deprecated Use {@link #getUserIdStrategy()} and {@link #getGroupIdStrategy()} instead.
+     */
+    @Deprecated
     public String getUsernameCaseConversion() {
         return usernameCaseConversion;
+    }
+
+    @Override
+    @NonNull
+    public IdStrategy getUserIdStrategy() {
+        return userIdStrategy != null ? userIdStrategy : IdStrategy.CASE_INSENSITIVE;
+    }
+
+    @DataBoundSetter
+    public void setUserIdStrategy(@CheckForNull IdStrategy userIdStrategy) {
+        this.userIdStrategy = userIdStrategy;
+    }
+
+    @Override
+    @NonNull
+    public IdStrategy getGroupIdStrategy() {
+        return groupIdStrategy != null ? groupIdStrategy : getUserIdStrategy();
+    }
+
+    @DataBoundSetter
+    public void setGroupIdStrategy(@CheckForNull IdStrategy groupIdStrategy) {
+        this.groupIdStrategy = groupIdStrategy;
     }
 
     public String getEmailAttributeName() {
