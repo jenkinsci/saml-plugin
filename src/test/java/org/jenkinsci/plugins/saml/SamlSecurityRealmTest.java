@@ -34,6 +34,7 @@ import static org.opensaml.saml.common.xml.SAMLConstants.SAML2_REDIRECT_BINDING_
 
 import hudson.XmlFile;
 import hudson.model.User;
+import hudson.security.ACL;
 import hudson.security.AuthorizationStrategy;
 import hudson.security.GroupDetails;
 import hudson.security.SecurityRealm;
@@ -350,8 +351,22 @@ class SamlSecurityRealmTest {
         // Case-insensitive user and group lookups honor configured IdStrategy.
         var detailsCaseInsensitive = samlSecurityRealm.loadUserByUsername2("joeblogs");
         assertTrue(detailsCaseInsensitive.getAuthorities().contains(new SimpleGrantedAuthority("Developers")));
+        User.getById("userWithoutProps", true);
         GroupDetails groupCaseInsensitive = samlSecurityRealm.loadGroupByGroupname2("developers", true);
         assertEquals(Set.of("JoeBlogs"), groupCaseInsensitive.getMembers());
+        assertEquals(Set.of(), new SamlGroupDetails(null).getMembers());
+
+        // Active SAML authentication returns existing details only when username matches userIdStrategy.
+        SamlAuthenticationToken sessionAuth = new SamlAuthenticationToken(
+                new SamlUserDetails("JoeBlogs", List.of(new SimpleGrantedAuthority("SessionRole"))));
+        try (var ignored = ACL.as2(sessionAuth)) {
+            assertTrue(samlSecurityRealm
+                    .loadUserByUsername2("joeblogs")
+                    .getAuthorities()
+                    .contains(new SimpleGrantedAuthority("SessionRole")));
+            var differentUser = samlSecurityRealm.loadUserByUsername2("userWithoutProps");
+            assertFalse(differentUser.getAuthorities().contains(new SimpleGrantedAuthority("SessionRole")));
+        }
 
         // Switching group strategy independently enforces case sensitivity for groups while users stay insensitive.
         samlSecurityRealm.setGroupIdStrategy(new IdStrategy.CaseSensitive());
@@ -367,6 +382,11 @@ class SamlSecurityRealmTest {
         // Switching user strategy to CaseSensitive affects user details and defaults group strategy unless overridden.
         samlSecurityRealm.setUserIdStrategy(new IdStrategy.CaseSensitive());
         samlSecurityRealm.setGroupIdStrategy(null);
+        // Before User.rekey(), a mismatched-case lookup resolves the stale User entry without copying stored roles.
+        assertFalse(samlSecurityRealm
+                .loadUserByUsername2("joeblogs")
+                .getAuthorities()
+                .contains(new SimpleGrantedAuthority("Developers")));
         User.rekey();
         assertThat(samlSecurityRealm.getGroupIdStrategy(), instanceOf(IdStrategy.CaseSensitive.class));
         assertThrows(UserMayOrMayNotExistException2.class, () -> samlSecurityRealm.loadUserByUsername2("joeblogs"));
