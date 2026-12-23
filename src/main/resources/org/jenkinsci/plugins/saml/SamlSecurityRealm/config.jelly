@@ -16,13 +16,8 @@
     <f:entry title="Email Attribute" field="emailAttributeName">
         <f:textbox/>
     </f:entry>
-    <f:entry title="Username Case Conversion" field="usernameCaseConversion">
-        <select name="usernameCaseConversion">
-            <f:option value="none" selected="${instance.usernameCaseConversion == 'none'}">None</f:option>
-            <f:option value="lowercase" selected="${instance.usernameCaseConversion == 'lowercase'}">Lowercase</f:option>
-            <f:option value="uppercase" selected="${instance.usernameCaseConversion == 'uppercase'}">Uppercase</f:option>
-        </select>
-    </f:entry>
+    <f:dropdownDescriptorSelector title="User ID Strategy" field="userIdStrategy"/>
+    <f:dropdownDescriptorSelector title="Group ID Strategy" field="groupIdStrategy"/>
     <f:entry title="Data Binding Method" field="binding">
         <select name="binding">
             <f:option value="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"

@@ -35,7 +35,10 @@ public class SamlPluginConfig {
     private final String emailAttributeName;
 
     private final IdpMetadataConfiguration idpMetadataConfiguration;
+
+    @Deprecated
     private final String usernameCaseConversion;
+
     private final String usernameAttributeName;
     private final String logoutUrl;
     private final String binding;
@@ -112,6 +115,11 @@ public class SamlPluginConfig {
         return encryptionData;
     }
 
+    /**
+     * @deprecated Case sensitivity is controlled via {@link SamlSecurityRealm#getUserIdStrategy()} and
+     * {@link SamlSecurityRealm#getGroupIdStrategy()}.
+     */
+    @Deprecated
     public String getUsernameCaseConversion() {
         return usernameCaseConversion;
     }

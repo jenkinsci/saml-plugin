@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import hudson.security.SecurityRealm;
 import io.jenkins.plugins.casc.misc.junit.jupiter.AbstractRoundTripTest;
 import java.util.List;
+import jenkins.model.IdStrategy;
 import org.jenkinsci.plugins.saml.conf.Attribute;
 import org.jenkinsci.plugins.saml.conf.AttributeEntry;
 import org.jvnet.hudson.test.JenkinsRule;
@@ -18,6 +19,7 @@ import org.jvnet.hudson.test.junit.jupiter.WithJenkins;
 @WithJenkins
 class SamlJCasCCompatibilityTest extends AbstractRoundTripTest {
 
+    @SuppressWarnings("deprecation")
     @Override
     protected void assertConfiguredAsExpected(JenkinsRule jenkinsRule, String s) {
         final SecurityRealm realm = jenkinsRule.jenkins.getSecurityRealm();
@@ -33,6 +35,8 @@ class SamlJCasCCompatibilityTest extends AbstractRoundTripTest {
         assertEquals("fake@mail.com", samlRealm.getEmailAttributeName());
         assertEquals("urn:mace:dir:attribute-def:uid", samlRealm.getUsernameAttributeName());
         assertEquals("none", samlRealm.getUsernameCaseConversion());
+        assertInstanceOf(IdStrategy.CaseInsensitive.class, samlRealm.getUserIdStrategy());
+        assertInstanceOf(IdStrategy.CaseSensitive.class, samlRealm.getGroupIdStrategy());
         assertEquals("http://fake.logout.url", samlRealm.getLogoutUrl());
         assertEquals("urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect", samlRealm.getBinding());
 
