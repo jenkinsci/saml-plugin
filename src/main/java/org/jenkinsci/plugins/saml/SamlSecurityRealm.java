@@ -61,6 +61,7 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
 import org.pac4j.core.exception.http.FoundAction;
+import org.pac4j.core.exception.http.HttpAction;
 import org.pac4j.core.exception.http.OkAction;
 import org.pac4j.core.exception.http.RedirectionAction;
 import org.pac4j.core.exception.http.SeeOtherAction;
@@ -290,15 +291,21 @@ public class SamlSecurityRealm extends SecurityRealm {
         LOG.fine("SamlSecurityRealm.doCommenceLogin called. Using consumerServiceUrl "
                 + getSamlPluginConfig().getConsumerServiceUrl());
 
-        RedirectionAction action = new SamlRedirectActionWrapper(getSamlPluginConfig(), request, response).get();
+        SamlRedirectActionWrapper wrapper = new SamlRedirectActionWrapper(getSamlPluginConfig(), request, response);
+        RedirectionAction action = wrapper.get();
         if (action instanceof SeeOtherAction || action instanceof FoundAction) {
             LOG.fine("REDIRECT : " + ((WithLocationAction) action).getLocation());
             return HttpResponses.redirectTo(((WithLocationAction) action).getLocation());
         } else if (action instanceof OkAction) {
             LOG.fine("SUCCESS : " + ((OkAction) action).getContent());
             return HttpResponses.literalHtml(((OkAction) action).getContent());
+        } else if (wrapper.getHttpAction() != null) {
+            HttpAction httpAction = wrapper.getHttpAction();
+            LOG.fine("HTTP ACTION : " + httpAction.getCode());
+            return HttpResponses.status(httpAction.getCode());
         } else {
-            throw new IllegalStateException("Received unexpected response type " + action.getCode());
+            throw new IllegalStateException(
+                    "Received unexpected response type " + (action != null ? action.getCode() : "null"));
         }
     }
 
